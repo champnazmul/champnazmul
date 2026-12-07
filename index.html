@@ -195,6 +195,7 @@ a { color: #e8c877; }
   var KEY_STORE = "expense_cloud_key";
   var QUEUE_STORE = "expense_cloud_queue_v1";
   var MIGRATED_STORE = "expense_cloud_migrated_v1";
+  var NAME_STORE = "expense_user_name"; // who is adding entries on this device
 
   /* ---------- pure helpers (unit-tested) ---------- */
   function hashId(date, name, amount, index) {
@@ -219,6 +220,7 @@ a { color: #e8c877; }
           amount: amount,
           category: "Other",
           note: name,
+          added_by: String((item && (item.addedBy || item.added_by)) || "").slice(0, 40),
           type: "expense",
           client_id: (item && item.id) || hashId(date, name, amount, index),
         });
@@ -238,6 +240,7 @@ a { color: #e8c877; }
           name: item.note || item.category || "Expense",
           amount: Number(item.amount),
           id: item.id,
+          addedBy: item.added_by || "",
         });
       });
     return data;
@@ -528,6 +531,29 @@ a { color: #e8c877; }
   }
 
   function getKey() { return readJson(KEY_STORE, ""); }
+  function getUserName() { return String(readJson(NAME_STORE, "") || "").trim(); }
+
+  // One-time name form: entries show who added them (e.g. Nazmul / Riddita).
+  function showNameForm() {
+    if (document.getElementById("userNameForm")) return;
+    var form = document.createElement("form");
+    form.id = "userNameForm";
+    form.style.cssText = "background:#fff;border:2px solid #111;border-radius:12px;padding:14px;margin:10px 0;font-family:inherit";
+    form.innerHTML =
+      '<div style="font-weight:700;margin-bottom:8px">Apnar nam likhun (ekbar) — khoroch er pase nam dekhabe</div>' +
+      '<input type="text" name="username" placeholder="Nam (jemon: Nazmul)" style="width:100%;padding:10px;border:1px solid #999;border-radius:8px;box-sizing:border-box;margin-bottom:8px">' +
+      '<button type="submit" style="width:100%;padding:10px;border:none;border-radius:8px;background:#111;color:#fff;font-weight:700;cursor:pointer">Save name</button>';
+    statusEl.parentNode.insertBefore(form, statusEl);
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var n = form.querySelector('input[name="username"]').value.trim().slice(0, 40);
+      if (!n) return;
+      writeJson(NAME_STORE, n);
+      form.remove();
+      render();
+    });
+    form.querySelector('input[name="username"]').focus();
+  }
 
   // Real password form (not prompt()) so password managers like 1Password
   // can autofill the key with one tap.
@@ -549,6 +575,7 @@ a { color: #e8c877; }
       if (!k) return;
       writeJson(KEY_STORE, k);
       form.remove();
+      if (!getUserName()) showNameForm();
       migrateOnce().then(loadCloud);
     });
     form.querySelector('input[name="password"]').focus();
@@ -616,9 +643,18 @@ a { color: #e8c877; }
     items.forEach(function (item, index) {
       sum += Number(item.amount);
       var li = document.createElement("li");
+      var leftDiv = document.createElement("div");
+      leftDiv.style.cssText = "display:flex;flex-direction:column;gap:2px;min-width:0";
       var nameSpan = document.createElement("span");
       // Older cached entries may still hold Roman/English names.
       nameSpan.textContent = toBengaliName(item.name);
+      leftDiv.appendChild(nameSpan);
+      if (item.addedBy) {
+        var bySpan = document.createElement("span");
+        bySpan.style.cssText = "font-size:11px;color:#c9a24d;font-weight:600";
+        bySpan.textContent = "✎ " + toBengaliName(item.addedBy);
+        leftDiv.appendChild(bySpan);
+      }
       var rightDiv = document.createElement("div");
       rightDiv.className = "item-right";
       var amtSpan = document.createElement("span");
@@ -631,7 +667,7 @@ a { color: #e8c877; }
       delBtn.onclick = function () { removeItem(date, index); };
       rightDiv.appendChild(amtSpan);
       rightDiv.appendChild(delBtn);
-      li.appendChild(nameSpan);
+      li.appendChild(leftDiv);
       li.appendChild(rightDiv);
       listEl.appendChild(li);
     });
@@ -661,17 +697,19 @@ a { color: #e8c877; }
     if (!name || isNaN(amount)) return;
     if (!(amount > 0)) { setStatus("Amount must be more than 0"); return; }
     var id = newClientId();
+    var addedBy = getUserName();
+    if (!addedBy) { showNameForm(); setStatus("Age apnar nam ta save korun"); return; }
     if (!data[date]) data[date] = [];
-    data[date].push({ name: name, amount: amount, id: id });
+    data[date].push({ name: name, amount: amount, id: id, addedBy: addedBy });
     saveCache(); render();
     nameInput.value = ""; amountInput.value = ""; updateBnPreview(); nameInput.focus();
     api("/api/expenses", {
       method: "POST",
-      body: { date: date, amount: amount, category: "Other", note: name, type: "expense", client_id: id },
+      body: { date: date, amount: amount, category: "Other", note: name, added_by: addedBy, type: "expense", client_id: id },
     }).then(function () {
       setStatus("Cloud: connected • synced " + syncTime());
     }).catch(function () {
-      queue({ kind: "create", item: { date: date, amount: amount, category: "Other", note: name, type: "expense", client_id: id } });
+      queue({ kind: "create", item: { date: date, amount: amount, category: "Other", note: name, added_by: addedBy, type: "expense", client_id: id } });
       setStatus("Cloud: offline — entry queued, will sync automatically");
     });
   });
@@ -746,7 +784,10 @@ a { color: #e8c877; }
   }));
   render();
   if (!getKey()) { setStatus("Cloud: key needed"); showKeyForm(); }
-  else migrateOnce().then(loadCloud);
+  else {
+    if (!getUserName()) showNameForm();
+    migrateOnce().then(loadCloud);
+  }
 
   // Realtime shared sync: re-load every 20s while the app is open and
   // visible, so entries added on another phone appear here quickly.
