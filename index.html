@@ -164,154 +164,326 @@
   </div>
 
   <script>
-    const datePicker = document.getElementById("datePicker");
-    const form = document.getElementById("expenseForm");
-    const nameInput = document.getElementById("name");
-    const amountInput = document.getElementById("amount");
-    const listEl = document.getElementById("list");
-    const totalEl = document.getElementById("total");
-    const warningEl = document.getElementById("storageWarning");
-    const exportBtn = document.getElementById("exportBtn");
-    const importBtn = document.getElementById("importBtn");
-    const importFile = document.getElementById("importFile");
+/* Daily Expenses — cloud version (replaces the app's <script> block).
+   Same UI and behavior as before, but every expense is stored in
+   Cloudflare D1 through the expense-api Worker, so data survives
+   browser/device changes. Old browser-only entries migrate once,
+   automatically, on the device where they live. */
+(function () {
+  "use strict";
 
-    const STORAGE_KEY = "simple_daily_expenses_v1";
-    let storageWorks = false;
-    let data = {};
+  var API_BASE = "https://expense-api.champnazmul.workers.dev";
+  var STORAGE_KEY = "simple_daily_expenses_v1"; // original key: migration source + offline cache
+  var KEY_STORE = "expense_cloud_key";
+  var QUEUE_STORE = "expense_cloud_queue_v1";
+  var MIGRATED_STORE = "expense_cloud_migrated_v1";
 
-    try {
-      localStorage.setItem("__test__", "1");
-      localStorage.removeItem("__test__");
-      storageWorks = true;
-      data = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-    } catch (e) {
-      storageWorks = false;
-      warningEl.style.display = "block";
-    }
+  /* ---------- pure helpers (unit-tested) ---------- */
+  function hashId(date, name, amount, index) {
+    var s = date + "|" + index + "|" + name + "|" + amount;
+    var h = 5381;
+    for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+    return "mig-" + h.toString(36);
+  }
 
-    function getLocalToday() {
-      const d = new Date();
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, "0");
-      const day = String(d.getDate()).padStart(2, "0");
-      return `${y}-${m}-${day}`;
-    }
-
-    datePicker.value = getLocalToday();
-
-    function save() {
-      if (!storageWorks) return;
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-      } catch (e) {
-        storageWorks = false;
-        warningEl.style.display = "block";
-      }
-    }
-
-    function render() {
-      const date = datePicker.value;
-      const items = data[date] || [];
-      listEl.innerHTML = "";
-
-      if (items.length === 0) {
-        const empty = document.createElement("div");
-        empty.className = "empty";
-        empty.textContent = "No expenses added for this date.";
-        listEl.appendChild(empty);
-        totalEl.textContent = "0";
-        return;
-      }
-
-      let sum = 0;
-      items.forEach((item, index) => {
-        sum += item.amount;
-
-        const li = document.createElement("li");
-
-        const nameSpan = document.createElement("span");
-        nameSpan.textContent = item.name;
-
-        const rightDiv = document.createElement("div");
-        rightDiv.className = "item-right";
-
-        const amtSpan = document.createElement("span");
-        amtSpan.textContent = Number(item.amount.toFixed(2));
-
-        const delBtn = document.createElement("button");
-        delBtn.type = "button";
-        delBtn.className = "del-btn";
-        delBtn.textContent = "×";
-        delBtn.title = "Delete";
-        delBtn.onclick = () => {
-          data[date].splice(index, 1);
-          save();
-          render();
-        };
-
-        rightDiv.appendChild(amtSpan);
-        rightDiv.appendChild(delBtn);
-
-        li.appendChild(nameSpan);
-        li.appendChild(rightDiv);
-        listEl.appendChild(li);
+  // { "2026-12-07": [{name, amount}] } -> API items with stable ids (idempotent re-import)
+  function flattenData(obj) {
+    var out = [];
+    if (!obj || typeof obj !== "object") return out;
+    Object.keys(obj).sort().forEach(function (date) {
+      var items = Array.isArray(obj[date]) ? obj[date] : [];
+      items.forEach(function (item, index) {
+        var amount = Number(item && item.amount);
+        var name = String((item && item.name) || "").trim();
+        if (!name || !(amount > 0)) return;
+        out.push({
+          date: date,
+          amount: amount,
+          category: "Other",
+          note: name,
+          type: "expense",
+          client_id: (item && item.id) || hashId(date, name, amount, index),
+        });
       });
+    });
+    return out;
+  }
 
-      totalEl.textContent = Number(sum.toFixed(2));
+  // API items -> { date: [{name, amount, id}] } in original entry order
+  function groupItems(items) {
+    var data = {};
+    (items || []).slice()
+      .sort(function (a, b) { return String(a.created_at || "").localeCompare(String(b.created_at || "")); })
+      .forEach(function (item) {
+        if (!data[item.date]) data[item.date] = [];
+        data[item.date].push({
+          name: item.note || item.category || "Expense",
+          amount: Number(item.amount),
+          id: item.id,
+        });
+      });
+    return data;
+  }
+
+  function totalForDate(data, date) {
+    return (data[date] || []).reduce(function (s, i) { return s + Number(i.amount || 0); }, 0);
+  }
+
+  function exportShape(data) {
+    var out = {};
+    Object.keys(data).sort().forEach(function (date) {
+      out[date] = data[date].map(function (i) { return { name: i.name, amount: i.amount }; });
+    });
+    return out;
+  }
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { hashId: hashId, flattenData: flattenData, groupItems: groupItems, totalForDate: totalForDate, exportShape: exportShape };
+  }
+  if (typeof document === "undefined") return;
+
+  /* ---------- app ---------- */
+  var datePicker = document.getElementById("datePicker");
+  var form = document.getElementById("expenseForm");
+  var nameInput = document.getElementById("name");
+  var amountInput = document.getElementById("amount");
+  var listEl = document.getElementById("list");
+  var totalEl = document.getElementById("total");
+  var warningEl = document.getElementById("storageWarning");
+  var exportBtn = document.getElementById("exportBtn");
+  var importBtn = document.getElementById("importBtn");
+  var importFile = document.getElementById("importFile");
+
+  var statusEl = document.createElement("div");
+  statusEl.style.cssText = "font-size:12px;color:#6b7280;text-align:center;margin:-8px 0 12px";
+  statusEl.textContent = "Cloud: connecting…";
+  document.querySelector(".total-box").after(statusEl);
+
+  var storageWorks = false;
+  var data = {};
+  try {
+    localStorage.setItem("__test__", "1");
+    localStorage.removeItem("__test__");
+    storageWorks = true;
+  } catch (e) {
+    warningEl.style.display = "block";
+  }
+
+  function readJson(key, fallback) {
+    try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }
+    catch (e) { return fallback; }
+  }
+  function writeJson(key, value) {
+    if (!storageWorks) return;
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { warningEl.style.display = "block"; }
+  }
+  function saveCache() { writeJson(STORAGE_KEY, data); }
+  function setStatus(text) { statusEl.textContent = text; }
+  function syncTime() {
+    var d = new Date();
+    return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  }
+
+  function getKey() {
+    var k = readJson(KEY_STORE, "");
+    if (!k) {
+      k = (window.prompt("Enter your expense app key (one time only):") || "").trim();
+      if (k) writeJson(KEY_STORE, k);
     }
+    return k;
+  }
 
-    form.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const name = nameInput.value.trim();
-      const amount = parseFloat(amountInput.value);
-      const date = datePicker.value;
-
-      if (!name || isNaN(amount)) return;
-
-      if (!data[date]) data[date] = [];
-      data[date].push({ name, amount });
-      save();
-
-      nameInput.value = "";
-      amountInput.value = "";
-      nameInput.focus();
-      render();
+  function api(path, options) {
+    options = options || {};
+    return fetch(API_BASE + path, {
+      method: options.method || "GET",
+      headers: { "Content-Type": "application/json", "x-app-key": getKey() },
+      body: options.body ? JSON.stringify(options.body) : undefined,
+    }).then(function (res) {
+      if (res.status === 401) {
+        try { localStorage.removeItem(KEY_STORE); } catch (e) {}
+        setStatus("Cloud: wrong key — reload and enter the correct key");
+        throw new Error("unauthorized");
+      }
+      return res.json();
     });
+  }
 
-    exportBtn.addEventListener("click", () => {
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "expenses-backup.json";
-      a.click();
-      URL.revokeObjectURL(url);
+  function newClientId() {
+    if (window.crypto && crypto.randomUUID) return "exp-" + crypto.randomUUID();
+    return "exp-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+  }
+
+  function queue(op) {
+    var q = readJson(QUEUE_STORE, []);
+    q.push(op); writeJson(QUEUE_STORE, q);
+  }
+
+  function flushQueue() {
+    var q = readJson(QUEUE_STORE, []);
+    if (!q.length) return Promise.resolve();
+    var next = q[0];
+    var call = next.kind === "create"
+      ? api("/api/expenses", { method: "POST", body: next.item })
+      : api("/api/expenses/" + encodeURIComponent(next.id), { method: "DELETE" });
+    return call.then(function () {
+      writeJson(QUEUE_STORE, readJson(QUEUE_STORE, []).slice(1));
+      return flushQueue();
+    }).catch(function () { /* stays queued; retried next load */ });
+  }
+
+  function getLocalToday() {
+    var d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  datePicker.value = getLocalToday();
+
+  function render() {
+    var date = datePicker.value;
+    var items = data[date] || [];
+    listEl.innerHTML = "";
+    if (items.length === 0) {
+      var empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "No expenses added for this date.";
+      listEl.appendChild(empty);
+      totalEl.textContent = "0";
+      return;
+    }
+    var sum = 0;
+    items.forEach(function (item, index) {
+      sum += Number(item.amount);
+      var li = document.createElement("li");
+      var nameSpan = document.createElement("span");
+      nameSpan.textContent = item.name;
+      var rightDiv = document.createElement("div");
+      rightDiv.className = "item-right";
+      var amtSpan = document.createElement("span");
+      amtSpan.textContent = Number(Number(item.amount).toFixed(2));
+      var delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "del-btn";
+      delBtn.textContent = "×";
+      delBtn.title = "Delete";
+      delBtn.onclick = function () { removeItem(date, index); };
+      rightDiv.appendChild(amtSpan);
+      rightDiv.appendChild(delBtn);
+      li.appendChild(nameSpan);
+      li.appendChild(rightDiv);
+      listEl.appendChild(li);
     });
+    totalEl.textContent = Number(sum.toFixed(2));
+  }
 
-    importBtn.addEventListener("click", () => importFile.click());
+  function removeItem(date, index) {
+    var item = (data[date] || [])[index];
+    if (!item) return;
+    data[date].splice(index, 1);
+    saveCache(); render();
+    if (!item.id) return;
+    // If its create is still queued offline, just drop the queued create.
+    var q = readJson(QUEUE_STORE, []);
+    var qi = q.findIndex(function (op) { return op.kind === "create" && op.item.client_id === item.id; });
+    if (qi !== -1) { q.splice(qi, 1); writeJson(QUEUE_STORE, q); return; }
+    api("/api/expenses/" + encodeURIComponent(item.id), { method: "DELETE" })
+      .then(function () { setStatus("Cloud: connected • synced " + syncTime()); })
+      .catch(function () { queue({ kind: "delete", id: item.id }); setStatus("Cloud: offline — delete queued"); });
+  }
 
-    importFile.addEventListener("change", (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          const parsed = JSON.parse(reader.result);
-          if (parsed && typeof parsed === "object") {
-            data = parsed;
-            save();
-            render();
-          }
-        } catch {
-          alert("Invalid backup file.");
-        }
-      };
-      reader.readAsText(file);
-      importFile.value = "";
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var name = nameInput.value.trim();
+    var amount = parseFloat(amountInput.value);
+    var date = datePicker.value;
+    if (!name || isNaN(amount)) return;
+    if (!(amount > 0)) { setStatus("Amount must be more than 0"); return; }
+    var id = newClientId();
+    if (!data[date]) data[date] = [];
+    data[date].push({ name: name, amount: amount, id: id });
+    saveCache(); render();
+    nameInput.value = ""; amountInput.value = ""; nameInput.focus();
+    api("/api/expenses", {
+      method: "POST",
+      body: { date: date, amount: amount, category: "Other", note: name, type: "expense", client_id: id },
+    }).then(function () {
+      setStatus("Cloud: connected • synced " + syncTime());
+    }).catch(function () {
+      queue({ kind: "create", item: { date: date, amount: amount, category: "Other", note: name, type: "expense", client_id: id } });
+      setStatus("Cloud: offline — entry queued, will sync automatically");
     });
+  });
 
-    datePicker.addEventListener("change", render);
-    render();
+  exportBtn.addEventListener("click", function () {
+    var blob = new Blob([JSON.stringify(exportShape(data), null, 2)], { type: "application/json" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = "expenses-backup.json"; a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  importBtn.addEventListener("click", function () { importFile.click(); });
+  importFile.addEventListener("change", function (e) {
+    var file = e.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var parsed = JSON.parse(reader.result);
+        var items = flattenData(parsed);
+        if (!items.length) { alert("No valid expenses in this backup file."); return; }
+        api("/api/expenses/import", { method: "POST", body: { items: items } })
+          .then(function () { return loadCloud(); })
+          .then(function () { alert("Backup loaded to cloud: " + items.length + " entries."); })
+          .catch(function () {
+            items.forEach(function (item) { queue({ kind: "create", item: item }); });
+            data = groupItems(items.concat(flattenData(data).map(function (i) {
+              return { id: i.client_id, date: i.date, amount: i.amount, note: i.note, category: i.category, created_at: "" };
+            })));
+            saveCache(); render();
+            setStatus("Cloud: offline — backup queued, will sync automatically");
+          });
+      } catch (err) { alert("Invalid backup file."); }
+    };
+    reader.readAsText(file);
+    importFile.value = "";
+  });
+
+  datePicker.addEventListener("change", render);
+
+  function loadCloud() {
+    return flushQueue()
+      .then(function () { return api("/api/expenses?limit=2000"); })
+      .then(function (res) {
+        data = groupItems(res.items || []);
+        saveCache(); render();
+        setStatus("Cloud: connected • synced " + syncTime());
+      })
+      .catch(function () {
+        data = groupItems(flattenData(readJson(STORAGE_KEY, {})).map(function (i) {
+          return { id: i.client_id, date: i.date, amount: i.amount, note: i.note, category: i.category, created_at: "" };
+        }));
+        render();
+        setStatus("Cloud: offline — showing this device's saved copy");
+      });
+  }
+
+  function migrateOnce() {
+    if (readJson(MIGRATED_STORE, false)) return Promise.resolve();
+    var items = flattenData(readJson(STORAGE_KEY, {}));
+    if (!items.length) { writeJson(MIGRATED_STORE, true); return Promise.resolve(); }
+    setStatus("Cloud: uploading your saved expenses…");
+    return api("/api/expenses/import", { method: "POST", body: { items: items } })
+      .then(function () { writeJson(MIGRATED_STORE, true); })
+      .catch(function () { /* flag stays unset; retried next load */ });
+  }
+
+  // Show the local copy instantly, then migrate + sync with the cloud.
+  data = groupItems(flattenData(readJson(STORAGE_KEY, {})).map(function (i) {
+    return { id: i.client_id, date: i.date, amount: i.amount, note: i.note, category: i.category, created_at: "" };
+  }));
+  render();
+  migrateOnce().then(loadCloud);
+})();
   </script>
 </body>
 </html>
