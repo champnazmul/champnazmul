@@ -655,7 +655,7 @@ a { color: #e8c877; }
       if (item.addedBy) {
         var bySpan = document.createElement("span");
         bySpan.style.cssText = "font-size:11px;color:#c9a24d;font-weight:600";
-        bySpan.textContent = "✎ " + toBengaliName(item.addedBy);
+        bySpan.textContent = item.addedBy;
         leftDiv.appendChild(bySpan);
       }
       var rightDiv = document.createElement("div");
