@@ -237,8 +237,220 @@
     return out;
   }
 
+
+  /* ---------- Bengali name conversion (same tables as the Worker) ---------- */
+  var BN_PHRASES = {
+    "ice cream": "আইসক্রিম",
+    "soft drinks": "সফট ড্রিংকস",
+    "cold drinks": "কোল্ড ড্রিংকস",
+    "new market": "নিউ মার্কেট",
+    "send money": "সেন্ড মানি",
+    "cash out": "ক্যাশ আউট",
+    "cash in": "ক্যাশ ইন",
+    "gaye holud": "গায়ে হলুদ",
+    "basha vara": "বাসা ভাড়া",
+    "chul kata": "চুল কাটা",
+    "ma er": "মায়ের",
+    "vai er": "ভাইয়ের",
+    "bhai er": "ভাইয়ের",
+    "bou er": "বউয়ের",
+    "face wash": "ফেস ওয়াশ",
+    "tissue paper": "টিস্যু পেপার",
+    "mobile recharge": "মোবাইল রিচার্জ",
+    "gas bill": "গ্যাস বিল",
+    "current bill": "বিদ্যুৎ বিল",
+    "electricity bill": "বিদ্যুৎ বিল",
+    "pani bill": "পানির বিল",
+    "water bill": "পানির বিল",
+    "internet bill": "ইন্টারনেট বিল",
+    "wifi bill": "ওয়াইফাই বিল",
+    "school fee": "স্কুল ফি",
+    "admission fee": "ভর্তি ফি",
+    "rickshaw vara": "রিকশা ভাড়া",
+    "cng vara": "সিএনজি ভাড়া",
+    "bus vara": "বাস ভাড়া",
+    "gari vara": "গাড়ি ভাড়া",
+  };
+
+  var BN_WORDS = {
+    // food & bazar
+    bazar: "বাজার", bajar: "বাজার", grocery: "গ্রোসারি", khabar: "খাবার",
+    food: "খাবার", lunch: "লাঞ্চ", dinner: "ডিনার", breakfast: "নাস্তা",
+    nasta: "নাস্তা", nashta: "নাস্তা", vat: "ভাত", bhat: "ভাত", ruti: "রুটি",
+    porota: "পরোটা", paratha: "পরোটা", biryani: "বিরিয়ানি", biriani: "বিরিয়ানি",
+    khichuri: "খিচুড়ি", cha: "চা", coffee: "কফি", juice: "জুস",
+    chicken: "মুরগি", murgi: "মুরগি", mach: "মাছ", machh: "মাছ",
+    mangsho: "মাংস", beef: "গরুর মাংস", gorur: "গরুর", dim: "ডিম",
+    dudh: "দুধ", chal: "চাল", dal: "ডাল", tel: "তেল", lobon: "লবণ",
+    chini: "চিনি", ata: "আটা", moyda: "ময়দা", alu: "আলু", peyaj: "পেঁয়াজ",
+    rosun: "রসুন", ada: "আদা", morich: "মরিচ", holud: "হলুদ",
+    shobji: "সবজি", sobji: "সবজি", fol: "ফল", kola: "কলা", apel: "আপেল",
+    komla: "কমলা", angur: "আঙুর", lebu: "লেবু", aam: "আম", kathal: "কাঁঠাল",
+    misti: "মিষ্টি", mishti: "মিষ্টি", cake: "কেক", singara: "সিঙাড়া", samosa: "সমুচা",
+    tiffin: "টিফিন", snacks: "স্ন্যাকস", chips: "চিপস", chocolate: "চকলেট",
+    candy: "ক্যান্ডি", pan: "পান", biri: "বিড়ি", paper: "পেপার",
+    fuchka: "ফুচকা", chotpoti: "চটপটি", burger: "বার্গার", pizza: "পিজ্জা",
+    noodles: "নুডলস", biscuit: "বিস্কুট", chanachur: "চানাচুর",
+    muri: "মুড়ি", chira: "চিড়া", doi: "দই", paneer: "পনির",
+    cheese: "চিজ", butter: "বাটার", ghee: "ঘি", ghi: "ঘি", modhu: "মধু",
+    honey: "মধু", pani: "পানি", bottle: "বোতল", packet: "প্যাকেট",
+    // transport
+    rickshaw: "রিকশা", rikshaw: "রিকশা", vara: "ভাড়া", bhara: "ভাড়া",
+    cng: "সিএনজি", bus: "বাস", train: "ট্রেন", launch: "লঞ্চ",
+    gari: "গাড়ি", car: "গাড়ি", bike: "বাইক", petrol: "পেট্রোল",
+    octane: "অকটেন", diesel: "ডিজেল", parking: "পার্কিং", toll: "টোল",
+    ticket: "টিকিট", transport: "যাতায়াত", jatayat: "যাতায়াত",
+    uber: "উবার", pathao: "পাঠাও", truck: "ট্রাক", pickup: "পিকআপ",
+    // home & bills
+    basha: "বাসা", bari: "বাড়ি", rent: "ভাড়া", bill: "বিল", gas: "গ্যাস",
+    current: "কারেন্ট", electricity: "বিদ্যুৎ", bidyut: "বিদ্যুৎ",
+    internet: "ইন্টারনেট", wifi: "ওয়াইফাই", mobile: "মোবাইল",
+    recharge: "রিচার্জ", sim: "সিম", data: "ডাটা", package: "প্যাকেজ",
+    furniture: "ফার্নিচার", fan: "ফ্যান", light: "লাইট", bulb: "বাল্ব",
+    battery: "ব্যাটারি", charger: "চার্জার", cable: "কেবল", router: "রাউটার",
+    fridge: "ফ্রিজ", tv: "টিভি", ac: "এসি", laundry: "লন্ড্রি",
+    istri: "ইস্ত্রি", iron: "আয়রন", dorji: "দর্জি", selai: "সেলাই",
+    meramot: "মেরামত", repair: "মেরামত", mistri: "মিস্ত্রি",
+    plumber: "প্লাম্বার", rong: "রং", paint: "পেইন্ট", cement: "সিমেন্ট",
+    rod: "রড", soap: "সাবান", saban: "সাবান", shampoo: "শ্যাম্পু",
+    toothpaste: "টুথপেস্ট", brush: "ব্রাশ", detergent: "ডিটারজেন্ট",
+    powder: "পাউডার", cream: "ক্রিম", lotion: "লোশন", perfume: "পারফিউম",
+    makeup: "মেকআপ", tissue: "টিস্যু", towel: "তোয়ালে", bedsheet: "বেডশিট",
+    balish: "বালিশ", kombol: "কম্বল", mosari: "মশারি", jharu: "ঝাড়ু",
+    // health
+    medicine: "ওষুধ", osudh: "ওষুধ", oushodh: "ওষুধ", doctor: "ডাক্তার",
+    hospital: "হাসপাতাল", clinic: "ক্লিনিক", pharmacy: "ফার্মেসি",
+    test: "টেস্ট", operation: "অপারেশন", vitamin: "ভিটামিন",
+    protein: "প্রোটিন", supplement: "সাপ্লিমেন্ট", gym: "জিম",
+    parlour: "পার্লার", salon: "সেলুন", saloon: "সেলুন", chul: "চুল",
+    kata: "কাটা", facial: "ফেসিয়াল", massage: "ম্যাসাজ",
+    // clothing & shopping
+    kapor: "কাপড়", jama: "জামা", pant: "প্যান্ট", shirt: "শার্ট",
+    juta: "জুতা", jutta: "জুতা", sandal: "স্যান্ডেল", bag: "ব্যাগ",
+    ghori: "ঘড়ি", choshma: "চশমা", shopping: "শপিং", gift: "উপহার",
+    upohar: "উপহার", boi: "বই", khata: "খাতা", kolom: "কলম",
+    print: "প্রিন্ট", photocopy: "ফটোকপি", courier: "কুরিয়ার",
+    delivery: "ডেলিভারি", charge: "চার্জ", offer: "অফার",
+    discount: "ডিসকাউন্ট", dokan: "দোকান", mal: "মাল", product: "পণ্য",
+    stock: "স্টক", order: "অর্ডার", paikari: "পাইকারি", khuchra: "খুচরা",
+    poster: "পোস্টার", leaflet: "লিফলেট", banner: "ব্যানার", boost: "বুস্ট",
+    ad: "অ্যাড", facebook: "ফেসবুক", youtube: "ইউটিউব", netflix: "নেটফ্লিক্স",
+    subscription: "সাবস্ক্রিপশন", laptop: "ল্যাপটপ", computer: "কম্পিউটার",
+    mouse: "মাউস", keyboard: "কিবোর্ড", monitor: "মনিটর",
+    // money & work
+    taka: "টাকা", beton: "বেতন", salary: "স্যালারি", advance: "অ্যাডভান্স",
+    baki: "বাকি", due: "বাকি", loan: "লোন", kisti: "কিস্তি", bank: "ব্যাংক",
+    bkash: "বিকাশ", nagad: "নগদ", cash: "ক্যাশ", card: "কার্ড",
+    cheque: "চেক", transfer: "ট্রান্সফার", deposit: "জমা", joma: "জমা",
+    savings: "সঞ্চয়", sonchoy: "সঞ্চয়", investment: "বিনিয়োগ",
+    business: "ব্যবসা", bebsha: "ব্যবসা", fee: "ফি", admission: "ভর্তি",
+    vorti: "ভর্তি", tax: "ট্যাক্স", fine: "জরিমানা", jorimana: "জরিমানা",
+    office: "অফিস", staff: "স্টাফ", cleaner: "ক্লিনার", trainer: "ট্রেইনার",
+    khoroch: "খরচ", onno: "অন্য", other: "অন্যান্য", others: "অন্যান্য",
+    misc: "বিবিধ", personal: "ব্যক্তিগত", family: "পরিবার", poribar: "পরিবার",
+    // people & occasions
+    ma: "মা", baba: "বাবা", vai: "ভাই", bhai: "ভাই", bon: "বোন",
+    chele: "ছেলে", meye: "মেয়ে", bou: "বউ", bondhu: "বন্ধু",
+    baccha: "বাচ্চা", baby: "বেবি", school: "স্কুল", college: "কলেজ",
+    tuition: "টিউশন", coaching: "কোচিং", exam: "পরীক্ষা", porikkha: "পরীক্ষা",
+    form: "ফর্ম", passport: "পাসপোর্ট", visa: "ভিসা", nid: "এনআইডি",
+    license: "লাইসেন্স", party: "পার্টি", picnic: "পিকনিক", tour: "ট্যুর",
+    dan: "দান", zakat: "যাকাত", fitra: "ফিতরা", qurbani: "কুরবানি",
+    eid: "ঈদ", puja: "পূজা", birthday: "জন্মদিন", jonmodin: "জন্মদিন",
+    biye: "বিয়ে", cigarette: "সিগারেট", paan: "পান", supari: "সুপারি",
+    // places & brands he uses
+    chattogram: "চট্টগ্রাম", chittagong: "চট্টগ্রাম", dhaka: "ঢাকা",
+    khulshi: "খুলশী", agrabad: "আগ্রাবাদ", muradpur: "মুরাদপুর",
+    bahaddarhat: "বহদ্দারহাট", chawkbazar: "চকবাজার", gec: "জিইসি",
+    hammer: "হ্যামার", strength: "স্ট্রেংথ", habib: "হাবিব", runway: "রানওয়ে",
+    hotel: "হোটেল", restaurant: "রেস্টুরেন্ট", market: "মার্কেট",
+    // quantity words
+    ta: "টা", ti: "টি", jon: "জন", kg: "কেজি", litre: "লিটার",
+    liter: "লিটার", dozen: "ডজন", box: "বক্স", jora: "জোড়া", pair: "জোড়া",
+    half: "হাফ", full: "ফুল", boro: "বড়", choto: "ছোট", notun: "নতুন",
+    purono: "পুরোনো", kalam: "কলম",
+    // verbs & everyday words
+    jawa: "যাওয়া", asha: "আসা", dewa: "দেওয়া", neya: "নেওয়া", kena: "কেনা",
+    khawa: "খাওয়া", ghora: "ঘোরা", berano: "বেড়ানো", kaj: "কাজ",
+    chakri: "চাকরি", pocket: "পকেট", wallet: "ওয়ালেট", purse: "পার্স",
+    chabi: "চাবি", tala: "তালা", tupi: "টুপি", moja: "মোজা", genji: "গেঞ্জি",
+    lungi: "লুঙ্গি", sari: "শাড়ি", shari: "শাড়ি", panjabi: "পাঞ্জাবি",
+    hijab: "হিজাব", borka: "বোরকা", orna: "ওড়না", lipstick: "লিপস্টিক",
+    mehendi: "মেহেদি", hair: "হেয়ার", color: "কালার", spa: "স্পা",
+    manicure: "ম্যানিকিউর", pedicure: "পেডিকিউর", threading: "থ্রেডিং",
+    wax: "ওয়াক্স", bleach: "ব্লিচ", scrub: "স্ক্রাব", pack: "প্যাক",
+    serum: "সিরাম", sunscreen: "সানস্ক্রিন", foundation: "ফাউন্ডেশন",
+    booster: "বুস্টার", face: "ফেস", wash: "ওয়াশ",
+    bacchar: "বাচ্চার", mayer: "মায়ের", babar: "বাবার", boner: "বোনের",
+    meyer: "মেয়ের", cheler: "ছেলের", bondhur: "বন্ধুর",
+  };
+
+  var BN_CONSONANTS = {
+    chh: "ছ", kh: "খ", gh: "ঘ", ng: "ঙ", ch: "চ", jh: "ঝ", th: "থ",
+    dh: "ধ", ph: "ফ", bh: "ভ", sh: "শ", k: "ক", g: "গ", j: "জ", t: "ত",
+    d: "দ", n: "ন", p: "প", b: "ব", m: "ম", r: "র", l: "ল", s: "স",
+    h: "হ", z: "জ", f: "ফ", v: "ভ", c: "ক", q: "ক", x: "ক্স", w: "ওয়",
+  };
+
+  var BN_VOWEL_SIGNS = { aa: "া", a: "া", i: "ি", ee: "ী", u: "ু", oo: "ু", e: "ে", o: "ো", oi: "ৈ", ou: "ৌ", ai: "ৈ" };
+
+  var BN_VOWELS = { aa: "আ", a: "আ", i: "ই", ee: "ঈ", u: "উ", oo: "উ", e: "এ", o: "ও", oi: "ঐ", ou: "ঔ", ai: "ঐ" };
+
+  function bnDigits(s) {
+    return String(s).replace(/[0-9]/g, function (d) { return "০১২৩৪৫৬৭৮৯".charAt(Number(d)); });
+  }
+  function transliterateWord(word) {
+    var w = word.toLowerCase();
+    if (BN_WORDS[w]) return BN_WORDS[w];
+    var out = "", i = 0;
+    function take(map) {
+      for (var len = 3; len >= 1; len--) {
+        var part = w.slice(i, i + len);
+        if (map[part]) { i += len; return map[part]; }
+      }
+      return null;
+    }
+    while (i < w.length) {
+      var ch = w.charAt(i);
+      if (/[0-9]/.test(ch)) { out += bnDigits(ch); i++; continue; }
+      if (!/[a-z]/.test(ch)) { out += ch; i++; continue; }
+      var cons = take(BN_CONSONANTS);
+      if (cons) {
+        out += cons;
+        var sign = take(BN_VOWEL_SIGNS);
+        if (sign) out += sign;
+        else if (w.charAt(i) === "y") { out += "য়"; i++; var s2 = take(BN_VOWEL_SIGNS); if (s2) out += s2; }
+        else if (i < w.length && /[a-z]/.test(w.charAt(i)) && !BN_VOWEL_SIGNS[w.charAt(i)]) out += "্";
+        continue;
+      }
+      if (ch === "y") { out += out ? "য়" : "য"; i++; var s3 = take(BN_VOWEL_SIGNS); if (s3) out += s3; continue; }
+      var vow = take(BN_VOWELS);
+      if (vow) { out += vow; continue; }
+      out += ch; i++;
+    }
+    return out;
+  }
+  // Whatever letters the name is typed in (Roman Bengali / English),
+  // it is shown and saved in proper Bengali script. Bengali input and
+  // already-converted text pass through unchanged (idempotent).
+  function toBengaliName(input) {
+    var text = String(input || "").trim();
+    if (!text) return text;
+    var replaced = text;
+    Object.keys(BN_PHRASES).forEach(function (phrase) {
+      replaced = replaced.replace(new RegExp("\\b" + phrase.replace(/ /g, "\\s+") + "\\b", "gi"), BN_PHRASES[phrase]);
+    });
+    return replaced.split(/(\s+)/).map(function (tok) {
+      if (!tok.trim()) return tok;
+      if (/[\u0980-\u09FF]/.test(tok)) return tok;
+      var m = tok.match(/^([^A-Za-z0-9]*)([A-Za-z0-9'’-]+)([^A-Za-z0-9]*)$/);
+      if (!m) return bnDigits(tok);
+      return m[1] + m[2].split("-").map(transliterateWord).join("-") + m[3];
+    }).join("");
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { hashId: hashId, flattenData: flattenData, groupItems: groupItems, totalForDate: totalForDate, exportShape: exportShape };
+    module.exports = { hashId: hashId, flattenData: flattenData, groupItems: groupItems, totalForDate: totalForDate, exportShape: exportShape, toBengaliName: toBengaliName };
   }
   if (typeof document === "undefined") return;
 
@@ -258,6 +470,19 @@
   statusEl.style.cssText = "font-size:12px;color:#6b7280;text-align:center;margin:-8px 0 12px";
   statusEl.textContent = "Cloud: connecting…";
   document.querySelector(".total-box").after(statusEl);
+
+  // Live Bengali preview under the name field: he sees exactly how the
+  // name will be saved before tapping Add.
+  var bnPreviewEl = document.createElement("div");
+  bnPreviewEl.style.cssText = "font-size:13px;color:#374151;margin:-4px 0 8px;min-height:18px";
+  nameInput.after(bnPreviewEl);
+  function updateBnPreview() {
+    var raw = nameInput.value.trim();
+    if (!raw) { bnPreviewEl.textContent = ""; return; }
+    var bn = toBengaliName(raw);
+    bnPreviewEl.textContent = bn === raw ? "" : "বাংলায়: " + bn;
+  }
+  nameInput.addEventListener("input", updateBnPreview);
 
   var storageWorks = false;
   var data = {};
@@ -374,7 +599,8 @@
       sum += Number(item.amount);
       var li = document.createElement("li");
       var nameSpan = document.createElement("span");
-      nameSpan.textContent = item.name;
+      // Older cached entries may still hold Roman/English names.
+      nameSpan.textContent = toBengaliName(item.name);
       var rightDiv = document.createElement("div");
       rightDiv.className = "item-right";
       var amtSpan = document.createElement("span");
@@ -411,7 +637,7 @@
 
   form.addEventListener("submit", function (e) {
     e.preventDefault();
-    var name = nameInput.value.trim();
+    var name = toBengaliName(nameInput.value.trim());
     var amount = parseFloat(amountInput.value);
     var date = datePicker.value;
     if (!name || isNaN(amount)) return;
@@ -420,7 +646,7 @@
     if (!data[date]) data[date] = [];
     data[date].push({ name: name, amount: amount, id: id });
     saveCache(); render();
-    nameInput.value = ""; amountInput.value = ""; nameInput.focus();
+    nameInput.value = ""; amountInput.value = ""; updateBnPreview(); nameInput.focus();
     api("/api/expenses", {
       method: "POST",
       body: { date: date, amount: amount, category: "Other", note: name, type: "expense", client_id: id },
@@ -503,6 +729,15 @@
   render();
   if (!getKey()) { setStatus("Cloud: key needed"); showKeyForm(); }
   else migrateOnce().then(loadCloud);
+
+  // Realtime shared sync: re-load every 20s while the app is open and
+  // visible, so entries added on another phone appear here quickly.
+  setInterval(function () {
+    if (getKey() && !document.hidden) loadCloud();
+  }, 20000);
+  document.addEventListener("visibilitychange", function () {
+    if (getKey() && !document.hidden) loadCloud();
+  });
 })();
   </script>
 </body>
