@@ -284,13 +284,31 @@
     return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
   }
 
-  function getKey() {
-    var k = readJson(KEY_STORE, "");
-    if (!k) {
-      k = (window.prompt("Enter your expense app key (one time only):") || "").trim();
-      if (k) writeJson(KEY_STORE, k);
-    }
-    return k;
+  function getKey() { return readJson(KEY_STORE, ""); }
+
+  // Real password form (not prompt()) so password managers like 1Password
+  // can autofill the key with one tap.
+  function showKeyForm(message) {
+    if (document.getElementById("cloudKeyForm")) return;
+    var form = document.createElement("form");
+    form.id = "cloudKeyForm";
+    form.setAttribute("autocomplete", "on");
+    form.style.cssText = "background:#fff;border:2px solid #111;border-radius:12px;padding:14px;margin:10px 0;font-family:inherit";
+    form.innerHTML =
+      '<div style="font-weight:700;margin-bottom:8px">' + (message || "Enter your expense app key (one time only)") + "</div>" +
+      '<input type="text" name="username" autocomplete="username" value="expense" style="position:absolute;left:-9999px" tabindex="-1" aria-hidden="true">' +
+      '<input type="password" name="password" autocomplete="current-password" placeholder="App key" style="width:100%;padding:10px;border:1px solid #999;border-radius:8px;box-sizing:border-box;margin-bottom:8px">' +
+      '<button type="submit" style="width:100%;padding:10px;border:none;border-radius:8px;background:#111;color:#fff;font-weight:700;cursor:pointer">Save key &amp; connect</button>';
+    statusEl.parentNode.insertBefore(form, statusEl);
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var k = form.querySelector('input[name="password"]').value.trim();
+      if (!k) return;
+      writeJson(KEY_STORE, k);
+      form.remove();
+      migrateOnce().then(loadCloud);
+    });
+    form.querySelector('input[name="password"]').focus();
   }
 
   function api(path, options) {
@@ -302,7 +320,8 @@
     }).then(function (res) {
       if (res.status === 401) {
         try { localStorage.removeItem(KEY_STORE); } catch (e) {}
-        setStatus("Cloud: wrong key — reload and enter the correct key");
+        setStatus("Cloud: key needed");
+        showKeyForm("Wrong key — enter the correct app key");
         throw new Error("unauthorized");
       }
       return res.json();
@@ -482,7 +501,8 @@
     return { id: i.client_id, date: i.date, amount: i.amount, note: i.note, category: i.category, created_at: "" };
   }));
   render();
-  migrateOnce().then(loadCloud);
+  if (!getKey()) { setStatus("Cloud: key needed"); showKeyForm(); }
+  else migrateOnce().then(loadCloud);
 })();
   </script>
 </body>
