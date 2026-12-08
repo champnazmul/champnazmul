@@ -519,7 +519,7 @@ a { color: #e8c877; }
     '<input id="dueAmount" type="number" min="0" step="any" placeholder="Amount" style="width:92px">' +
     '<button type="submit">Add due</button></form>' +
     '<div id="dueMsg" style="font-size:12px;color:#c9a24d;margin-top:6px;min-height:16px"></div>';
-  monthTotalEl.after(dueSection);
+  listEl.after(dueSection); // baki section sits below the expenses content
   var dueListEl = dueSection.querySelector("#dueList");
   var dueTotalEl = dueSection.querySelector("#dueTotal");
   var dueMsgEl = dueSection.querySelector("#dueMsg");
