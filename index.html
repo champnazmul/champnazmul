@@ -238,12 +238,16 @@ a { color: #e8c877; }
     (items || []).slice()
       .sort(function (a, b) { return String(a.created_at || "").localeCompare(String(b.created_at || "")); })
       .forEach(function (item) {
+        // Dues (baki) live in the Due Paid section, not in day totals;
+        // a due joins the totals only when a payment records cash out.
+        if (item.type === "due") return;
         if (!data[item.date]) data[item.date] = [];
         data[item.date].push({
           name: item.note || item.category || "Expense",
           amount: Number(item.amount),
           id: item.id,
           addedBy: item.added_by || "",
+          type: item.type || "expense",
         });
       });
     return data;
@@ -495,6 +499,118 @@ a { color: #e8c877; }
   statusEl.textContent = "Cloud: connecting…";
   document.querySelector(".total-box").after(statusEl);
 
+  // Month total line (payments move both the day and month totals).
+  var monthTotalEl = document.createElement("div");
+  monthTotalEl.style.cssText = "font-size:13px;color:#e8c877;text-align:center;margin:-6px 0 10px;font-weight:600";
+  statusEl.after(monthTotalEl);
+
+  // Due Paid (baki) section: open dues with remaining amounts, a pay
+  // box per due, and an add-due form. Paying records today's expense
+  // and cuts the due's remaining — synced realtime like expenses.
+  var dueSection = document.createElement("div");
+  dueSection.style.cssText = "margin:14px 0;padding:12px;border:1px solid rgba(232,200,119,.35);border-radius:14px";
+  dueSection.innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">' +
+    '<strong style="color:#e8c877">Due Paid (বাকি)</strong>' +
+    '<span id="dueTotal" style="font-weight:700"></span></div>' +
+    '<div id="dueList" style="margin-top:8px"></div>' +
+    '<form id="dueForm" style="display:flex;gap:6px;margin-top:10px">' +
+    '<input id="dueName" type="text" placeholder="Baki name (e.g. Mudi bazar)" style="flex:1;min-width:0">' +
+    '<input id="dueAmount" type="number" min="0" step="any" placeholder="Amount" style="width:92px">' +
+    '<button type="submit">Add due</button></form>' +
+    '<div id="dueMsg" style="font-size:12px;color:#c9a24d;margin-top:6px;min-height:16px"></div>';
+  monthTotalEl.after(dueSection);
+  var dueListEl = dueSection.querySelector("#dueList");
+  var dueTotalEl = dueSection.querySelector("#dueTotal");
+  var dueMsgEl = dueSection.querySelector("#dueMsg");
+  var cloudDues = [];
+
+  function renderDues() {
+    var open = cloudDues.filter(function (d) { return Number(d.due_remaining) > 0; });
+    var settled = cloudDues.filter(function (d) { return !(Number(d.due_remaining) > 0); });
+    var totalRemaining = open.reduce(function (s, d) { return s + Number(d.due_remaining); }, 0);
+    dueTotalEl.textContent = "Baki: ৳" + Number(totalRemaining.toFixed(2));
+    dueListEl.innerHTML = "";
+    if (!cloudDues.length) {
+      var none = document.createElement("div");
+      none.style.cssText = "font-size:13px;opacity:.75";
+      none.textContent = "No dues. Add a baki below if needed.";
+      dueListEl.appendChild(none);
+      return;
+    }
+    open.forEach(function (d) {
+      var row = document.createElement("div");
+      row.style.cssText = "display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)";
+      var info = document.createElement("div");
+      info.style.cssText = "flex:1;min-width:0";
+      var nm = document.createElement("div");
+      nm.style.cssText = "font-style:italic";
+      nm.textContent = toBengaliName(d.note || d.category || "Baki");
+      var sub = document.createElement("div");
+      sub.style.cssText = "font-size:11px;opacity:.75";
+      sub.textContent = "Baki ৳" + Number(Number(d.due_remaining).toFixed(2)) +
+        " • Paid ৳" + Number(Number(d.due_paid || 0).toFixed(2)) + " / ৳" + Number(Number(d.amount).toFixed(2)) +
+        (d.added_by ? " • " + d.added_by : "");
+      info.appendChild(nm); info.appendChild(sub);
+      var payInput = document.createElement("input");
+      payInput.type = "number"; payInput.min = "0"; payInput.step = "any"; payInput.placeholder = "Pay";
+      payInput.style.cssText = "width:78px";
+      var payBtn = document.createElement("button");
+      payBtn.type = "button"; payBtn.textContent = "Pay";
+      payBtn.onclick = function () { payDue(d.id, parseFloat(payInput.value)); };
+      row.appendChild(info); row.appendChild(payInput); row.appendChild(payBtn);
+      dueListEl.appendChild(row);
+    });
+    settled.forEach(function (d) {
+      var row = document.createElement("div");
+      row.style.cssText = "font-size:12px;opacity:.6;padding:4px 0";
+      row.textContent = toBengaliName(d.note || d.category || "Baki") + " — পরিশোধিত ৳" + Number(Number(d.amount).toFixed(2));
+      dueListEl.appendChild(row);
+    });
+  }
+
+  function loadDues() {
+    return api("/api/dues").then(function (res) {
+      cloudDues = res.dues || [];
+      renderDues();
+    }).catch(function () { /* keep last shown dues while offline */ });
+  }
+
+  function payDue(id, amount) {
+    if (!(amount > 0)) { dueMsgEl.textContent = "Pay amount likhun"; return; }
+    var addedBy = getUserName();
+    if (!addedBy) { showNameForm(); setStatus("Age apnar nam ta save korun"); return; }
+    api("/api/dues/" + encodeURIComponent(id) + "/pay", {
+      method: "POST",
+      body: { amount: amount, added_by: addedBy, date: getLocalToday() },
+    }).then(function () {
+      dueMsgEl.textContent = "Paid ৳" + Number(amount.toFixed(2)) + " — baki kete geche";
+      return loadCloud();
+    }).catch(function (err) {
+      dueMsgEl.textContent = err && err.due_remaining != null
+        ? "Baki ache ৳" + err.due_remaining + " — er beshi pay hobe na"
+        : "Pay hoyni — internet check kore abar try korun";
+    });
+  }
+
+  dueSection.querySelector("#dueForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var name = toBengaliName(dueSection.querySelector("#dueName").value.trim());
+    var amount = parseFloat(dueSection.querySelector("#dueAmount").value);
+    if (!name || !(amount > 0)) { dueMsgEl.textContent = "Baki name + amount likhun"; return; }
+    var addedBy = getUserName();
+    if (!addedBy) { showNameForm(); setStatus("Age apnar nam ta save korun"); return; }
+    api("/api/expenses", {
+      method: "POST",
+      body: { date: getLocalToday(), amount: amount, category: "Other", note: name, added_by: addedBy, type: "due", client_id: newClientId() },
+    }).then(function () {
+      dueSection.querySelector("#dueName").value = "";
+      dueSection.querySelector("#dueAmount").value = "";
+      dueMsgEl.textContent = "Baki add hoyeche: ৳" + Number(amount.toFixed(2));
+      return loadCloud();
+    }).catch(function () { dueMsgEl.textContent = "Baki add hoyni — internet check korun"; });
+  });
+
   // Live Bengali preview under the name field: he sees exactly how the
   // name will be saved before tapping Add.
   var bnPreviewEl = document.createElement("div");
@@ -597,7 +713,10 @@ a { color: #e8c877; }
         showKeyForm("Wrong key — enter the correct app key");
         throw new Error("unauthorized");
       }
-      return res.json();
+      return res.json().then(function (body) {
+        if (!res.ok) throw body;
+        return body;
+      });
     });
   }
 
@@ -640,6 +759,7 @@ a { color: #e8c877; }
       empty.textContent = "No expenses added for this date.";
       listEl.appendChild(empty);
       totalEl.textContent = "0";
+      renderMonthTotal(date);
       return;
     }
     var sum = 0;
@@ -675,6 +795,16 @@ a { color: #e8c877; }
       listEl.appendChild(li);
     });
     totalEl.textContent = Number(sum.toFixed(2));
+    renderMonthTotal(date);
+  }
+
+  function renderMonthTotal(date) {
+    var month = String(date || "").slice(0, 7);
+    var total = 0;
+    Object.keys(data).forEach(function (d) {
+      if (d.slice(0, 7) === month) total += totalForDate(data, d);
+    });
+    monthTotalEl.textContent = "Ei mashe mot: ৳" + Number(total.toFixed(2));
   }
 
   function removeItem(date, index) {
@@ -761,6 +891,7 @@ a { color: #e8c877; }
         data = groupItems(res.items || []);
         saveCache(); render();
         setStatus("Cloud: connected • synced " + syncTime());
+        return loadDues();
       })
       .catch(function () {
         data = groupItems(flattenData(readJson(STORAGE_KEY, {})).map(function (i) {
@@ -786,6 +917,7 @@ a { color: #e8c877; }
     return { id: i.client_id, date: i.date, amount: i.amount, note: i.note, category: i.category, created_at: "" };
   }));
   render();
+  renderDues();
   if (!getKey()) { setStatus("Cloud: key needed"); showKeyForm(); }
   else {
     if (!getUserName()) showNameForm();
