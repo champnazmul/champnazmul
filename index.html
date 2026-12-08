@@ -771,6 +771,8 @@ a { color: #e8c877; }
       var nameSpan = document.createElement("span");
       // Older cached entries may still hold Roman/English names.
       nameSpan.textContent = toBengaliName(item.name);
+      // Due payments (বাকি পরিশোধ) stand out in green.
+      if (item.type === "due_payment") nameSpan.style.cssText = "color:#22c55e;font-weight:600";
       leftDiv.appendChild(nameSpan);
       if (item.addedBy) {
         var bySpan = document.createElement("span");
@@ -782,6 +784,7 @@ a { color: #e8c877; }
       rightDiv.className = "item-right";
       var amtSpan = document.createElement("span");
       amtSpan.textContent = Number(Number(item.amount).toFixed(2));
+      if (item.type === "due_payment") amtSpan.style.cssText = "color:#22c55e;font-weight:700";
       var delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "del-btn";
