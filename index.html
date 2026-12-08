@@ -520,6 +520,29 @@ a { color: #e8c877; }
     '<button type="submit">Add due</button></form>' +
     '<div id="dueMsg" style="font-size:12px;color:#c9a24d;margin-top:6px;min-height:16px"></div>';
   listEl.after(dueSection); // baki section sits below the expenses content
+
+  // Animated pet strip (also shows inside the APK wrap): the cat
+  // walks, plays, then sleeps in a loop. Tap the cat to make it jump.
+  var petStyle = document.createElement("style");
+  petStyle.textContent =
+    "@keyframes petWalk{0%{transform:translateX(0) scaleX(1)}45%{transform:translateX(min(58vw,320px)) scaleX(1)}50%{transform:translateX(min(58vw,320px)) scaleX(-1)}95%{transform:translateX(0) scaleX(-1)}100%{transform:translateX(0) scaleX(1)}}" +
+    "@keyframes petBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}" +
+    "@keyframes petSleep{0%,55%{opacity:0}65%,95%{opacity:1}100%{opacity:0}}" +
+    "@keyframes petJump{0%{transform:translateY(0)}40%{transform:translateY(-14px)}100%{transform:translateY(0)}}" +
+    ".pet-strip{position:relative;height:44px;margin-top:10px;overflow:hidden}" +
+    ".pet-cat{position:absolute;left:4px;bottom:2px;font-size:30px;animation:petWalk 18s linear infinite;cursor:pointer}" +
+    ".pet-cat .pet-body{display:inline-block;animation:petBob 0.6s ease-in-out infinite}" +
+    ".pet-zzz{position:absolute;left:34px;bottom:22px;font-size:13px;color:#e8c877;animation:petSleep 18s linear infinite}" +
+    ".pet-cat.jump .pet-body{animation:petJump 0.5s ease}";
+  document.head.appendChild(petStyle);
+  var petStrip = document.createElement("div");
+  petStrip.className = "pet-strip";
+  petStrip.innerHTML = '<div class="pet-cat" title="Pet"><span class="pet-body">🐱</span></div><div class="pet-zzz">Zzz</div>';
+  dueSection.after(petStrip);
+  petStrip.querySelector(".pet-cat").addEventListener("click", function () {
+    var c = this;
+    c.classList.remove("jump"); void c.offsetWidth; c.classList.add("jump");
+  });
   var dueListEl = dueSection.querySelector("#dueList");
   var dueTotalEl = dueSection.querySelector("#dueTotal");
   var dueMsgEl = dueSection.querySelector("#dueMsg");
