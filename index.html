@@ -152,7 +152,7 @@ button:active { transform: translateY(1px); }
 
 a { color: #e8c877; }
   </style>
-</head>
+<style>.header{display:flex;align-items:center;justify-content:center;gap:12px}.header img.logo{width:54px;height:54px;border-radius:14px;box-shadow:0 4px 14px rgba(0,0,0,.45)}</style></head>
 <body>
   <div class="app">
     <div class="header">
@@ -240,7 +240,7 @@ a { color: #e8c877; }
       .forEach(function (item) {
         // Dues (baki) live in the Due Paid section, not in day totals;
         // a due joins the totals only when a payment records cash out.
-        if (item.type === "due") return;
+        if (item.type === "due" || item.type === "due_item") return;
         if (!data[item.date]) data[item.date] = [];
         data[item.date].push({
           name: item.note || item.category || "Expense",
@@ -461,7 +461,7 @@ a { color: #e8c877; }
   // Whatever letters the name is typed in (Roman Bengali / English),
   // it is shown and saved in proper Bengali script. Bengali input and
   // already-converted text pass through unchanged (idempotent).
-  function toBengaliName(input) {
+  function toBengaliName(input) { var D={nasta:"নাস্তা",nashta:"নাস্তা",breakfast:"নাস্তা",biri:"সিগারেট",kamel:"সিগারেট",camel:"সিগারেট",cigarette:"সিগারেট","কামেল":"সিগারেট","বিড়ি":"সিগারেট"}; return String(input||"").trim().split(/(\s+)/).map(function(t){ if(!t.trim()) return t; var m=t.match(/^([^A-Za-zঀ-৿]*)([A-Za-zঀ-৿]+)([^A-Za-zঀ-৿]*)$/); if(!m) return t; var h=D[m[2].toLowerCase()]||D[m[2]]; return h?m[1]+h+m[3]:t; }).join("");
     var text = String(input || "").trim();
     if (!text) return text;
     var replaced = text;
@@ -574,7 +574,7 @@ a { color: #e8c877; }
       sub.textContent = "Baki ৳" + Number(Number(d.due_remaining).toFixed(2)) +
         " • Paid ৳" + Number(Number(d.due_paid || 0).toFixed(2)) + " / ৳" + Number(Number(d.amount).toFixed(2)) +
         (d.added_by ? " • " + d.added_by : "");
-      info.appendChild(nm); info.appendChild(sub);
+      var blabel=document.createElement("div");blabel.style.cssText="color:#e5484d;font-size:10px;font-weight:700;line-height:1.2";blabel.textContent="বাকি";info.appendChild(nm);info.appendChild(blabel);info.appendChild(sub);
       var payInput = document.createElement("input");
       payInput.type = "number"; payInput.min = "0"; payInput.step = "any"; payInput.placeholder = "Pay";
       payInput.style.cssText = "width:78px";
@@ -960,5 +960,234 @@ a { color: #e8c877; }
   });
 })();
   </script>
-</body>
+<script>/* Mudi + Nasta baki boxes side by side for public web app. */
+(function () {
+  var API = 'https://expense-api.champnazmul.workers.dev';
+  function key() { try { return JSON.parse(localStorage.getItem('expense_cloud_key') || '""') || ''; } catch (e) { return ''; } }
+  function uname() { try { return String(JSON.parse(localStorage.getItem('expense_user_name') || '""') || '').trim(); } catch (e) { return ''; } }
+  function today() { try { return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' }); } catch (e) { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); } }
+  function api(path, opts) { opts = opts || {}; opts.headers = { 'Content-Type': 'application/json', 'x-app-key': key() }; if (opts.body) opts.body = JSON.stringify(opts.body); return fetch(API + path, opts).then(function (r) { return r.json(); }); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function fmtDate(iso) { if (!iso || iso.length < 10) return iso || ''; return iso.slice(8, 10) + '-' + iso.slice(5, 7) + '-' + iso.slice(0, 4); }
+  function monthStart() { return today().slice(0, 7) + '-01'; }
+  // Monthly 1st: reset VIEW only (today + current-month range); no data deleted.
+  function checkMonthRollover() {
+    var m = today().slice(0, 7), seen = '';
+    try { seen = localStorage.getItem('expense_view_month') || ''; } catch (err) {}
+    if (seen !== m) {
+      try { localStorage.setItem('expense_view_month', m); } catch (err) {}
+      rangeFrom = monthStart(); rangeTo = today();
+      var dp = document.getElementById('datePicker');
+      if (dp && dp.value !== today()) { dp.value = today(); dp.dispatchEvent(new Event('change')); }
+      var box = document.getElementById('mudiBox'); if (box) box.removeAttribute('data-sig');
+    }
+  }
+  function money(n) { return '৳' + Number(Number(n || 0).toFixed(2)); }
+  var busy = false, rangeFrom = '', rangeTo = '';
+  function selDate() { var dp = document.getElementById('datePicker'); return (dp && dp.value) || today(); }
+  function bakiUpTo(d, date) {
+    if (!d || date < d.date) return 0;
+    var total = Number(d.opening_amount != null ? d.opening_amount : d.amount) || 0;
+    (d.items || []).forEach(function (x) { if ((x.date || '') <= date) total += Number(x.amount || 0); });
+    (d.payments || []).forEach(function (x) { if ((x.date || '') <= date) total -= Number(x.amount || 0); });
+    return Math.round(total * 100) / 100;
+  }
+  function colHtml(d, title, sel, rf, rt) {
+    if (!d) return '<div style="flex:1;min-width:0;padding:7px;border:1px solid rgba(232,200,119,.45);border-radius:12px;font-style:italic"><div style="font-weight:700;color:#e8c877">' + title + '</div><div style="font-size:10px;font-weight:700;margin-top:4px">আজ পর্যন্ত বাকি: ৳0</div></div>';
+    function inRange(x) { return x >= rf && x <= rt; }
+    var items = (d.items || []).filter(function (x) { return inRange(x.date || ''); });
+    var pays = (d.payments || []).filter(function (x) { return inRange(x.date || ''); });
+    var rangeAdd = items.reduce(function (s, x) { return s + Number(x.amount || 0); }, 0) + (inRange(d.date) ? Number(d.opening_amount || 0) : 0);
+    var rangePaid = pays.reduce(function (s, x) { return s + Number(x.amount || 0); }, 0);
+    return '<div style="flex:1;min-width:0;padding:7px;border:1px solid rgba(232,200,119,.45);border-radius:12px;font-style:italic">'
+      + '<div style="font-weight:700;color:#e8c877">' + title + '</div>'
+      + '<div style="font-size:10px;font-weight:700;margin-top:4px">' + (sel === today() ? 'আজ পর্যন্ত বাকি: ' : fmtDate(sel) + ' পর্যন্ত বাকি: ') + money(bakiUpTo(d, sel)) + '</div>'
+      + '<div style="margin-top:4px;padding:4px;border-top:1px solid rgba(232,200,119,.35)"><div style="font-weight:700;color:#e8c877;font-size:13px">মোট হিসাব</div>'
+      + '<table style="width:100%;border-collapse:collapse;font-size:10.5px;font-style:italic;margin-top:2px"><tr><td style="opacity:.8;padding:1px 0">মোট বাকি</td><td style="text-align:right;font-weight:700">' + money(d.amount) + '</td></tr><tr><td style="opacity:.8;padding:1px 0">পরিশোধ</td><td style="text-align:right;font-weight:700">' + money(d.due_paid) + '</td></tr><tr><td style="opacity:.8;padding:1px 0">এখন বাকি</td><td style="text-align:right;font-weight:700">' + money(bakiUpTo(d, today())) + '</td></tr></table>'
+      + (d.payments || []).map(function (x) { return '<div style="font-size:10px;opacity:.8">পরিশোধ: ' + fmtDate(x.date || '') + ' • ' + money(x.amount) + '</div>'; }).join('') + '</div>'
+      + '<div style="margin-top:4px;padding:4px;border-top:1px solid rgba(232,200,119,.35)"><div style="font-weight:700;color:#e8c877;font-size:10px">তারিখের রেঞ্জে বাকি</div>'
+      + items.map(function (x) { return '<div style="font-size:11px;opacity:.8">' + fmtDate(x.date || '') + ' • ' + esc(x.note || '') + ' • ' + money(x.amount) + '</div>'; }).join('')
+      + pays.map(function (x) { return '<div style="font-size:10px;color:#22c55e">' + fmtDate(x.date || '') + ' • পরিশোধ • ' + money(x.amount) + '</div>'; }).join('') + '</div>'
+      + '</div>';
+  }
+  function showShopDialog(d, title, sel, rf, rt) {
+    var old = document.getElementById('shopDialog'); if (old) old.remove();
+    var ov = document.createElement('div'); ov.id = 'shopDialog';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box';
+    ov.innerHTML = '<div style="max-width:420px;width:100%;max-height:85vh;overflow:auto;background:#221c15;border-radius:14px;padding:10px;font-style:italic"><div style="text-align:right"><button type="button" id="shopDialogClose" style="font-size:16px;cursor:pointer;padding:2px 10px">✕</button></div>' + colHtml(d, title, sel, rf, rt) + '</div>';
+    ov.addEventListener('click', function (e) { if (e.target === ov) ov.remove(); });
+    ov.querySelector('#shopDialogClose').addEventListener('click', function () { ov.remove(); });
+    document.body.appendChild(ov);
+  }
+
+  function tagDueEntries(dues) {
+    var map = {};
+    (dues || []).forEach(function (d) {
+      var shop = String(d.note || '').indexOf('নাস্তা') !== -1 ? 'nasta' : 'mudi';
+      (d.items || []).forEach(function (x) { map[String(x.note || '').trim().toLowerCase() + '|' + Number(x.amount)] = shop; });
+    });
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    var nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(function (node) {
+      var name = (node.nodeValue || '').trim().toLowerCase();
+      if (!name || name.length > 60) return;
+      var el = node.parentElement;
+      if (!el || el.closest('#mudiBox') || el.closest('#shopDialog')) return;
+      for (var up = 0; up < 4 && el; up++) {
+        var t = el.textContent || '';
+        var m = t.match(/৳s*([0-9]+(?:.[0-9]+)?)/);
+        if (m) {
+          var shop = map[name + '|' + Number(m[1])];
+          if (shop && t.indexOf('(due') === -1) {
+            var tag = document.createElement('span');
+            tag.className = 'dueTag';
+            tag.textContent = ' (due - ' + shop + ')';
+            tag.style.cssText = 'color:#e8c877;font-size:.85em;font-style:italic';
+            node.parentElement.appendChild(tag);
+          }
+          return;
+        }
+        el = el.parentElement;
+      }
+    });
+  }
+
+  document.addEventListener('click', function (e) {
+    var row = e.target.closest && e.target.closest('div');
+    if (!row || e.target.closest('button') || row.closest('#mudiBox')) return;
+    var t = (row.textContent || '').trim();
+    var m = t.match(/^(.+?)s*৳s*([0-9]+(?:.[0-9]+)?)/);
+    if (!m || t.length > 80 || row.children.length > 4) return;
+    var name = m[1].replace(/s*(Nazmul|Riddita)s*$/, '').trim();
+    var amount = parseFloat(m[2]);
+    if (!name || !(amount > 0) || name.indexOf('বাকি পরিশোধ') !== -1) return;
+    if (document.getElementById('dueChoice')) return;
+    var box = document.createElement('div');
+    box.id = 'dueChoice';
+    box.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9999;display:flex;align-items:center;justify-content:center';
+    box.innerHTML = '<div style="background:#241f16;color:#fff;padding:18px;border-radius:16px;width:82%;max-width:320px;text-align:center">'
+      + '<div style="font-weight:700;margin-bottom:12px">' + esc(name) + ' ৳' + amount + ' — baki kon dokane?</div>'
+      + '<button id="dcMudi" style="display:block;width:100%;padding:12px;margin:6px 0;border-radius:12px;border:0;background:#e8c877;font-weight:700">মুদি দোকান</button>'
+      + '<button id="dcNasta" style="display:block;width:100%;padding:12px;margin:6px 0;border-radius:12px;border:0;background:#e8c877;font-weight:700">নাস্তার দোকান</button>'
+      + '<button id="dcCancel" style="display:block;width:100%;padding:10px;margin:6px 0;border-radius:12px;border:1px solid #666;background:transparent;color:#fff">Cancel</button></div>';
+    document.body.appendChild(box);
+    function pick(shop) {
+      box.remove();
+      api('/api/dues').then(function (res) {
+        var due = null;
+        ((res && res.dues) || []).forEach(function (d) { if (String(d.note || '').indexOf(shop) !== -1) due = d; });
+        if (!due) return null;
+        return api('/api/dues/' + encodeURIComponent(due.id) + '/add', { method: 'POST', body: { name: name, amount: amount, added_by: uname(), date: selDate(), client_id: 'web-' + Date.now() } });
+      }).then(function () { var mb = document.getElementById('mudiBox'); if (mb) mb.removeAttribute('data-sig'); render(); }).catch(function () {});
+    }
+    box.querySelector('#dcMudi').onclick = function () { pick('মুদি'); };
+    box.querySelector('#dcNasta').onclick = function () { pick('নাস্তা'); };
+    box.querySelector('#dcCancel').onclick = function () { box.remove(); };
+  }, true);
+  function render() {
+    var list = document.getElementById('dueList');
+    if (!list || !key() || busy) return;
+    if (list.previousElementSibling) list.previousElementSibling.style.display = 'none';
+    busy = true;
+    api('/api/dues').then(function (res) {
+      busy = false;
+      var dues = (res && res.dues) || [], mudi = null, nasta = null; tagDueEntries(dues);
+      dues.forEach(function (d) { var n = String(d.note || ''); if (n.indexOf('মুদি') !== -1) mudi = d; if (n.indexOf('নাস্তা') !== -1) nasta = d; });
+      if (!mudi && !nasta) return;
+      var dt = document.getElementById('dueTotal');
+      if (dt) { var bd = document.getElementById('dueBreakdown'); if (!bd) { bd = document.createElement('div'); bd.id = 'dueBreakdown'; bd.style.cssText = 'font-size:10px;opacity:.8;line-height:1.4;font-style:italic'; dt.parentNode.insertBefore(bd, dt.nextSibling); } bd.innerHTML = 'মুদি ' + money(mudi ? bakiUpTo(mudi, today()) : 0) + '<br>নাস্তা ' + money(nasta ? bakiUpTo(nasta, today()) : 0); }
+      for (var j = 0; j < list.children.length; j++) { var k = list.children[j]; if (k.id !== 'mudiBox' && k.textContent && (k.textContent.indexOf('মুদি') !== -1 || k.textContent.indexOf('নাস্তা') !== -1)) k.style.display = 'none'; }
+      var sel = selDate(), rf = rangeFrom || monthStart(), rt = rangeTo || today();
+      var sig = JSON.stringify([mudi, nasta, sel, rf, rt].map(function (x) { return x && x.id ? x.id + x.due_remaining + x.amount + (x.items || []).length + (x.payments || []).length : x; }));
+      var box = document.getElementById('mudiBox');
+      if (box && box.getAttribute('data-sig') === sig) return;
+      if (!box) { box = document.createElement('div'); box.id = 'mudiBox'; list.insertBefore(box, list.firstChild); }
+      box.setAttribute('data-sig', sig);
+      box.innerHTML = '<div style="display:flex;gap:6px;align-items:center;margin-bottom:4px"><span style="font-size:10.5px">রেঞ্জ:</span><input id="mudiFrom" type="date" value="' + esc(rf) + '" style="flex:1;min-width:0;font-size:11px;white-space:nowrap;padding:4px 2px"><span>—</span><input id="mudiTo" type="date" value="' + esc(rt) + '" style="flex:1;min-width:0;font-size:11px;white-space:nowrap;padding:4px 2px"></div>'
+        + '<div style="display:flex;gap:8px;justify-content:center;padding:4px 0"><button type="button" id="shopIconMudi" title="মুদি দোকান" aria-label="মুদি দোকান" style="width:56px;height:56px;border-radius:50%;font-size:24px;cursor:pointer;padding:0">🛒</button><button type="button" id="shopIconNasta" title="নাস্তার দোকান" aria-label="নাস্তার দোকান" style="width:56px;height:56px;border-radius:50%;font-size:24px;cursor:pointer;padding:0;margin-left:18px">🍞</button></div>'
+        + '<div id="mudiMsg" style="font-size:12px;color:#c9a24d;margin-top:6px"></div>';
+      box.querySelector('#mudiFrom').addEventListener('change', function (e) { rangeFrom = e.target.value; box.removeAttribute('data-sig'); render(); });
+      box.querySelector('#mudiTo').addEventListener('change', function (e) { rangeTo = e.target.value; box.removeAttribute('data-sig'); render(); });
+      window.__shopDues = { mudi: mudi, nasta: nasta };
+      box.querySelector('#shopIconMudi').addEventListener('click', function () { showShopDialog(mudi, 'মুদি দোকান', sel, rf, rt); });
+      box.querySelector('#shopIconNasta').addEventListener('click', function () { showShopDialog(nasta, 'নাস্তার দোকান', sel, rf, rt); });
+      ensurePayButton();
+      // shop select in Add-due form
+      var df = document.getElementById('dueForm');
+      if (df && !document.getElementById('dueShop')) { var selEl = document.createElement('select'); selEl.id = 'dueShop'; selEl.innerHTML = '<option value="মুদি">মুদি দোকান</option><option value="নাস্তা">নাস্তার দোকান</option>'; df.insertBefore(selEl, df.firstChild); }
+    }).catch(function () { busy = false; });
+  }
+  document.addEventListener('submit', function (e) {
+    if (!e.target || e.target.id !== 'dueForm') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    var name = ((document.getElementById('dueName') || {}).value || '').trim();
+    var amount = parseFloat((document.getElementById('dueAmount') || {}).value);
+    var shop = (document.getElementById('dueShop') || {}).value || 'মুদি';
+    if (!name || !(amount > 0) || !uname()) return;
+    api('/api/dues').then(function (res) {
+      var due = null; ((res && res.dues) || []).forEach(function (d) { if (String(d.note || '').indexOf(shop) !== -1) due = d; });
+      if (!due) return null;
+      return api('/api/dues/' + encodeURIComponent(due.id) + '/add', { method: 'POST', body: { name: name, amount: amount, added_by: uname(), date: selDate(), client_id: 'web-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) } });
+    }).then(function (r) { if (r && r.ok) { var sd = selDate(); if (!rangeFrom || sd < rangeFrom) rangeFrom = sd; if (!rangeTo || sd > rangeTo) rangeTo = sd; document.getElementById('dueName').value = ''; document.getElementById('dueAmount').value = ''; var box = document.getElementById('mudiBox'); if (box) box.removeAttribute('data-sig'); render(); } }).catch(function () {});
+  }, true);
+  function ensurePayButton() {
+    if (document.getElementById('shopPayBtn')) return;
+    var mic = null;
+    document.querySelectorAll('button').forEach(function (b) { if ((b.textContent || '').indexOf('🎤') !== -1) mic = b; });
+    var btn = document.createElement('button');
+    btn.id = 'shopPayBtn'; btn.type = 'button'; btn.textContent = 'Pay'; btn.title = 'Pay baki';
+    btn.style.cssText = 'width:52px;height:52px;border-radius:50%;font-weight:700;font-size:13px;cursor:pointer;flex:none;padding:0;margin-left:10px;vertical-align:middle';
+    btn.addEventListener('click', showShopPay);
+    if (mic && mic.parentNode) mic.parentNode.insertBefore(btn, mic.nextSibling);
+    else { var f = document.getElementById('expenseForm'); if (f) f.appendChild(btn); }
+  }
+  function showShopPay() {
+    var dues = window.__shopDues || {};
+    var old = document.getElementById('shopPayBox'); if (old) old.remove();
+    var box = document.createElement('div'); box.id = 'shopPayBox';
+    box.style.cssText = 'margin:6px 0;padding:10px;border:1px solid rgba(232,200,119,.5);border-radius:12px';
+    function rem(d) { return d ? Math.max(0, bakiUpTo(d, today())) : 0; }
+    box.innerHTML = '<div style="font-weight:700;color:#e8c877;margin-bottom:6px">Pay baki</div>'
+      + '<label style="display:block;font-size:13px"><input type="radio" name="shopPayShop" value="mudi" checked> মুদি দোকান — বাকি ' + money(rem(dues.mudi)) + '</label>'
+      + '<label style="display:block;font-size:13px;margin:4px 0"><input type="radio" name="shopPayShop" value="nasta"> নাস্তার দোকান — বাকি ' + money(rem(dues.nasta)) + '</label>'
+      + '<div style="display:flex;gap:6px;margin-top:6px"><input id="shopPayAmt" type="number" min="0" step="any" placeholder="Pay amount (৳)" style="flex:1;min-width:0"><button id="shopPayGo" type="button">Pay</button><button id="shopPayCancel" type="button">Cancel</button></div>'
+      + '<div id="shopPayMsg" style="font-size:12px;color:#c9a24d;margin-top:4px"></div>';
+    var list = document.getElementById('list');
+    if (list && list.parentNode) list.parentNode.insertBefore(box, list); else document.body.appendChild(box);
+    box.querySelector('#shopPayCancel').addEventListener('click', function () { box.remove(); });
+    box.querySelector('#shopPayGo').addEventListener('click', function () {
+      var shop = (box.querySelector('input[name=shopPayShop]:checked') || {}).value || 'mudi';
+      var d = dues[shop], amount = parseFloat(box.querySelector('#shopPayAmt').value);
+      var msg = box.querySelector('#shopPayMsg');
+      if (!d) { msg.textContent = 'Baki load hoy nai — ektu wait koro'; return; }
+      if (!(amount > 0)) { msg.textContent = 'Pay amount likhun'; return; }
+      if (amount > rem(d) + 0.001) { msg.textContent = 'Baki ache ' + money(rem(d)) + ' — er beshi pay hobe na'; return; }
+      if (!uname()) { msg.textContent = 'Age apnar nam ta save korun'; return; }
+      api('/api/dues/' + encodeURIComponent(d.id) + '/pay', { method: 'POST', body: { amount: amount, added_by: uname(), date: selDate() } }).then(function (r) {
+        if (r && r.ok) { var sd = selDate(); if (!rangeFrom || sd < rangeFrom) rangeFrom = sd; if (!rangeTo || sd > rangeTo) rangeTo = sd; box.remove(); var mb = document.getElementById('mudiBox'); if (mb) mb.removeAttribute('data-sig'); render(); var dp = document.getElementById('datePicker'); if (dp) dp.dispatchEvent(new Event('change')); }
+        else msg.textContent = 'Pay hoyni — abar try korun';
+      }).catch(function () { msg.textContent = 'Pay hoyni — internet check korun'; });
+    });
+  }
+  function uiTweak() {
+    if (!document.getElementById('uiTweakStyle')) { var st = document.createElement('style'); st.id = 'uiTweakStyle'; st.textContent = '#total,#dueTotal,#monthTotal{font-size:15px!important;font-style:italic!important} input[type=date]{white-space:nowrap;font-size:12px} .header h1,.header{font-size:16px} body{padding:8px 10px 18px!important} h1{margin:2px 0 6px!important} .total-box{padding:8px 12px!important;margin-bottom:5px!important} form,#expenseForm{padding:8px!important;margin:5px 0!important} #list{margin:4px 0!important} #list li{padding:5px 9px!important;margin-bottom:4px!important;font-size:13px!important;gap:6px!important} .empty{padding:6px 0!important} input[type=text],input[type=number],input[type=date],select{padding:7px 9px!important;margin:2px 0 5px!important;font-size:13.5px!important}'; document.head.appendChild(st); }
+    document.querySelectorAll('div,span,p').forEach(function (el) { if (el.children.length === 0 && /offline voice ready/i.test(el.textContent || '')) el.style.display = 'none'; });
+    document.querySelectorAll('button').forEach(function (b) { var t = (b.textContent || '').trim(); if (/add expense/i.test(t)) { b.textContent = '+'; b.title = 'Add expense'; b.style.cssText += ';width:52px;height:52px;border-radius:50%;font-size:24px;padding:0'; } else if (/voice/i.test(t)) { b.textContent = '🎤'; b.title = 'Voice diye khoroch'; b.style.cssText += ';width:52px;height:52px;border-radius:50%;font-size:20px;padding:0'; } });
+  }
+  function boot() {
+    checkMonthRollover();
+    uiTweak();
+    ensurePayButton();
+    var list = document.getElementById('dueList');
+    if (!list) { setTimeout(boot, 500); return; }
+    render();
+    var dp = document.getElementById('datePicker'); if (dp) dp.addEventListener('change', render);
+    var t = null; new MutationObserver(function () { clearTimeout(t); t = setTimeout(render, 250); }).observe(list, { childList: true });
+    setInterval(function () { checkMonthRollover(); render(); }, 20000);
+    var tagTimer = setInterval(function () { if (key()) api('/api/dues').then(function (res) { tagDueEntries((res && res.dues) || []); }).catch(function () {}); }, 4000);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
+</script></body>
 </html>
